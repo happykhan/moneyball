@@ -314,19 +314,25 @@ def plot_goals_by_minute(minutes: list[int], out_path: str):
 # ---------------------------------------------------------------------------
 
 def collect_cards(rows: list[dict]) -> dict[str, dict[str, int]]:
-    cards: dict[str, dict[str, int]] = defaultdict(lambda: dict(yellow=0, red=0))
+    cards: dict[str, dict[str, int]] = defaultdict(lambda: dict(green=0, yellow=0, red=0))
     for r in rows:
         ht = r["home_team"]
         at = r["away_team"]
+        cards[ht]["green"]  += len(parse_scorers(r.get("home_green_cards", "")))
         cards[ht]["yellow"] += len(parse_scorers(r.get("home_yellow_cards", "")))
         cards[ht]["red"]    += len(parse_scorers(r.get("home_red_cards", "")))
+        cards[at]["green"]  += len(parse_scorers(r.get("away_green_cards", "")))
         cards[at]["yellow"] += len(parse_scorers(r.get("away_yellow_cards", "")))
         cards[at]["red"]    += len(parse_scorers(r.get("away_red_cards", "")))
     return cards
 
 
 def plot_discipline(cards: dict[str, dict[str, int]], out_path: str):
-    teams = sorted(cards.keys(), key=lambda t: -cards[t]["yellow"])
+    # sort by total cards descending; reverse for horizontal bar (highest at top)
+    totals = {t: cards[t]["green"] + cards[t]["yellow"] + cards[t]["red"] for t in cards}
+    teams = sorted(cards.keys(), key=lambda t: totals[t])  # ascending so invert_yaxis puts highest at top
+
+    green  = [cards[t]["green"]  for t in teams]
     yellow = [cards[t]["yellow"] for t in teams]
     red    = [cards[t]["red"]    for t in teams]
 
@@ -334,8 +340,11 @@ def plot_discipline(cards: dict[str, dict[str, int]], out_path: str):
     height = 0.55
 
     fig, ax = plt.subplots(figsize=(10, 6))
-    ax.barh(y, yellow, height, label="Yellow cards", color="#f1c40f", edgecolor="#aaa")
-    ax.barh(y, red,    height, left=yellow, label="Red cards", color="#e74c3c", edgecolor="#aaa")
+    ax.barh(y, green,  height, label="Green cards",  color="#27ae60", edgecolor="#aaa")
+    yellow_left = green
+    ax.barh(y, yellow, height, left=yellow_left, label="Yellow cards", color="#f1c40f", edgecolor="#aaa")
+    red_left = [green[i] + yellow[i] for i in range(len(teams))]
+    ax.barh(y, red,    height, left=red_left,    label="Red cards",    color="#e74c3c", edgecolor="#aaa")
 
     ax.set_yticks(y)
     ax.set_yticklabels(teams, fontsize=10)
@@ -343,6 +352,12 @@ def plot_discipline(cards: dict[str, dict[str, int]], out_path: str):
     ax.set_title("Discipline — Cards per Team — Season 2025/26", fontsize=14, fontweight="bold")
     ax.legend()
     ax.invert_yaxis()
+
+    # annotate totals
+    max_total = max(totals.values()) if totals else 1
+    for i, t in enumerate(teams):
+        ax.text(totals[t] + 0.1, i, str(totals[t]), va="center", fontsize=9, color="#333333")
+    ax.set_xlim(0, max_total + 2)
 
     plt.tight_layout()
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
